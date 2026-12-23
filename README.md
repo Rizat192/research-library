@@ -21,7 +21,12 @@ The repository holds no papers: you start with an empty library and add your own
    ```
    Обновите страницу дашборда, статьи появятся в списке.
    Назовите PDF по-человечески до загрузки: если в файле не записано название статьи, берётся имя файла.
-5. Откройте эту папку в Claude Code и разрешите сервер `research-kb`. Теперь можно просить: «найди в библиотеке статьи про…» или «добавь эту статью: ссылка».
+5. Договоры, приказы, инструкции и сканы (PDF, JPG, PNG) добавляются так же. Если документы на русском или казахском, один раз включите многоязычный поиск (скачает около 240 МБ):
+   ```bash
+   python cli.py search-model multilingual
+   ```
+   Текст со скана читает программа распознавания: имена, числа и даты сверяйте с оригиналом.
+6. Откройте эту папку в Claude Code и разрешите сервер `research-kb`. Теперь можно просить: «найди в библиотеке статьи про…» или «добавь эту статью: ссылка».
 
 ## Install on other systems
 
@@ -52,6 +57,10 @@ python dashboard/app.py
 
 **Hard PDFs** (journal layouts, formulas drawn as graphics): `python cli.py ingest-gemini paper.pdf` sends the PDF to Google Gemini for cleaning and checks the result against the text of the PDF. It needs your own `GEMINI_API_KEY`; Google may bill it. Without a key, paste `prompts/gemini_web.md` with the PDF into the Gemini web app and pass the answer with `--md paper.md`.
 
+**Documents and scans:** a PDF without an abstract or a bibliography is taken for an ordinary document and every line is kept; `--kind paper` or `--kind document` overrides the guess. Pages without text (scans, photos) are read on your computer by Tesseract in Russian, Kazakh and English; the first scan downloads 13 MB of language files. Pages scanned sideways are turned. Such texts get `extraction_method: ocr` and a note to check numbers against the original, poor scans an extra warning. Handwriting is not supported.
+
+**Search in other languages:** word search works in any language with spaces between words (Russian and Kazakh words also match in other forms). Search by meaning understands English by default; `python cli.py search-model multilingual` switches to a model for many languages and recomputes the index, `search-model english` goes back. For a library of English papers keep the default, it is more accurate there.
+
 **Use from other projects:** run this inside the library folder once, and Claude Code sees the library everywhere:
 
 ```bash
@@ -64,7 +73,7 @@ claude mcp add --scope user research-kb -- "$PWD/.venv/bin/python" "$PWD/mcp_ser
 
 Claude starts from a search or a card and then opens single sections, so papers do not fill its context. For reading many papers at once there is the `paper-analyst` subagent in `.claude/agents/`.
 
-Everything you add stays on your computer: `.gitignore` lets only the program itself into git. Links, title searches and `discover_papers` do contact arXiv, OpenReview, Hugging Face or OpenAlex.
+Everything you add stays on your computer: `.gitignore` lets only the program itself into git. Links, title searches and `discover_papers` do contact arXiv, OpenReview, Hugging Face or OpenAlex, and models and OCR language files are downloaded from Hugging Face and GitHub.
 
 ## Tests
 

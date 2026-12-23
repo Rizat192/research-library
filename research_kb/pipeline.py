@@ -27,10 +27,14 @@ from research_kb.config import (
     ensure_directories,
     load_topic_definitions,
 )
+from research_kb.documents import IMAGE_SUFFIXES
 from research_kb.fetcher import (
     fetch_arxiv_metadata_batch,
     fetch_paper,
+    file_slug,
+    is_document,
     make_http_client,
+    read_local_document,
     resolve_source,
 )
 from research_kb.figures import annotate_figure_refs, fetch_and_save_figures, save_figures
@@ -123,6 +127,7 @@ def ingest_single(
     compute_embeddings: bool = True,
     rebuild_views: bool = True,
     prefetched_meta: PaperMeta | None = None,
+    kind: str = "auto",
 ) -> IngestResult:
     """Ingest a single paper from arXiv, HuggingFace Papers, OpenReview, or local PDF."""
     ensure_directories()
@@ -161,7 +166,7 @@ def ingest_single(
             )
 
     try:
-        cleaned = fetch_paper(source, prefetched_meta=prefetched_meta)
+        cleaned = fetch_paper(source, prefetched_meta=prefetched_meta, kind=kind)
     except Exception as exc:
         return IngestResult(
             paper_id=resolved.canonical_id,
@@ -189,7 +194,7 @@ def ingest_single(
     cleaned.meta.tags = auto_tag_paper(cleaned.meta, seed_tags=tags, topic_defs=topic_defs)
     cleaned = assemble_cleaned_paper(cleaned.meta, cleaned.body_markdown, cleaned.references)
 
-    q_score, q_issues = score_cleaned_markdown(cleaned.body_markdown, cleaned.references, expect_references=False)
+    q_score, q_issues = _score(cleaned)
     status = "ok"
     msg = ", ".join(q_issues) if q_issues else ""
     if expected_title:
@@ -219,9 +224,18 @@ def ingest_single(
     )
 
 
+def _score(cleaned: CleanedPaper) -> tuple[int, list[str]]:
+    """The quality score is built for papers; a document only says when it must be checked against the original."""
+    if cleaned.meta.extraction_method in ("document", "ocr"):
+        head = cleaned.body_markdown[:800]
+        issues = ["read_by_ocr_check_numbers"] if cleaned.meta.extraction_method == "ocr" else []
+        return (50, [*issues, "poor_scan"]) if "> " in head and "Poor scan" in head else (100, issues)
+    return score_cleaned_markdown(cleaned.body_markdown, cleaned.references, expect_references=False)
+
+
 def _save_paper_figures(paper_id: str, pdf_url: str, local_path: Path | None) -> None:
     """Crop figure snapshots from the paper PDF (local file or download); failures leave the paper without figures."""
-    if local_path is not None:
+    if local_path is not None and local_path.suffix.lower() == ".pdf":
         try:
             save_figures(paper_id, Path(local_path).read_bytes())
         except RuntimeError:  # pymupdf raises FileDataError (a RuntimeError) on unreadable PDFs
@@ -361,7 +375,7 @@ def ingest_batch(
         cleaned.meta.tags = auto_tag_paper(cleaned.meta, seed_tags=ent.get("tags"), topic_defs=topic_defs)
         cleaned = assemble_cleaned_paper(cleaned.meta, cleaned.body_markdown, cleaned.references)
 
-        q_score, q_issues = score_cleaned_markdown(cleaned.body_markdown, cleaned.references, expect_references=False)
+        q_score, q_issues = _score(cleaned)
         status = "ok"
         msg = ", ".join(q_issues) if q_issues else ""
         if expected_title:
@@ -472,19 +486,20 @@ def ingest_directory(
     tags: list[str] | None = None,
     venue: str = "",
     parser: str = "pymupdf",
+    kind: str = "auto",
     force: bool = False,
     compute_embeddings: bool = True,
     store: ResearchStore | None = None,
     on_progress: Callable[[IngestResult, int, int], None] | None = None,
 ) -> list[IngestResult]:
-    """Batch-ingest local PDFs from a drop folder with optional JSON/YAML sidecar metadata."""
+    """Batch-ingest local PDFs and page pictures from a drop folder with optional JSON/YAML sidecar metadata."""
     from research_kb.cleaner import clean_pdf_bytes
 
     ensure_directories()
     active_store = store or ResearchStore()
     topic_defs = load_topic_definitions()
     meta_map = _load_dir_metadata(meta_path)
-    pdfs = sorted(folder.glob("*.pdf"))
+    pdfs = sorted(p for p in folder.iterdir() if p.suffix.lower() in {".pdf", *IMAGE_SUFFIXES})
     total = len(pdfs)
     results: list[IngestResult] = []
 
@@ -496,8 +511,7 @@ def ingest_directory(
         elif raw_id:
             pid = re.sub(r"[^A-Za-z0-9._-]+", "-", raw_id).strip("-")
         else:
-            slug = re.sub(r"[^a-z0-9]+", "-", pdf_path.stem.lower()).strip("-")[:48]
-            pid = f"pdf-{slug}" if slug else f"pdf-{idx}"
+            pid = f"pdf-{file_slug(pdf_path.stem)[:48]}"
 
         paper_path = PAPERS_DIR / f"{pid}.md"
         if paper_path.exists() and not force:
@@ -522,6 +536,9 @@ def ingest_directory(
             if parser == "docling":
                 body_md, refs, abstract = _clean_pdf_with_docling(pdf_path)
                 ext_method = "pdf_docling"
+            elif is_document(pdf_path, pdf_bytes, kind):
+                body_md, ext_method = read_local_document(pdf_bytes)
+                refs, abstract = [], ""
             else:
                 body_md, refs, abstract = clean_pdf_bytes(pdf_bytes)
                 ext_method = "pdf"
@@ -544,7 +561,7 @@ def ingest_directory(
             )
             meta.tags = auto_tag_paper(meta, seed_tags=merged_seed_tags or None, topic_defs=topic_defs)
             cleaned = assemble_cleaned_paper(meta, body_md, refs)
-            q_score, q_issues = score_cleaned_markdown(cleaned.body_markdown, cleaned.references, expect_references=False)
+            q_score, q_issues = _score(cleaned)
 
             _save_paper_figures(pid, "", pdf_path)
             _, _, card_text = _write_paper_artifacts(cleaned, force_card=False)

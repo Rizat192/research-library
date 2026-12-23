@@ -22,7 +22,7 @@ import numpy as np
 
 from research_kb.excerpt import excerpt
 from research_kb.cards import extract_one_line_thesis_from_card
-from research_kb.config import DB_PATH, INDEX_DIR
+from research_kb.config import DB_PATH, DEFAULT_EMBEDDING_MODEL, INDEX_DIR
 from research_kb.embeddings import LocalEmbedder, LocalReranker, blob_to_vec, cosine_top_k, vec_to_blob
 from research_kb.models import CleanedPaper, SearchHit, estimate_tokens
 
@@ -53,6 +53,8 @@ CREATE TABLE IF NOT EXISTS papers (
     embedding BLOB,
     indexed_at TEXT NOT NULL DEFAULT ''
 );
+
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 CREATE TABLE IF NOT EXISTS sections (
     section_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -119,11 +121,14 @@ _FTS_STOPWORDS = frozenset({
     "for", "from", "how", "in", "into", "is", "it", "its", "not", "of",
     "on", "or", "over", "than", "that", "the", "this", "to", "under",
     "vs", "what", "when", "where", "which", "why", "with",
+    "без", "бы", "быть", "в", "во", "где", "для", "до", "если", "же", "за", "и", "из", "или", "их", "к", "как", "какой",
+    "когда", "кто", "ли", "мы", "на", "не", "но", "о", "об", "он", "от", "по", "под", "при", "с", "со", "то", "у", "что",
+    "это", "және", "мен", "үшін", "бұл", "не", "ма", "ме",
 })
 
 
 def _extract_fts_terms(raw_query: str) -> list[str]:
-    tokens = re.findall(r"[A-Za-z0-9][A-Za-z0-9_\-]{1,}", raw_query)
+    tokens = re.findall(r"[^\W_][\w\-]+", _fold(raw_query))
     if not tokens:
         return []
     seen: set[str] = set()
@@ -136,7 +141,16 @@ def _extract_fts_terms(raw_query: str) -> list[str]:
         deduped.append(tok)
     filtered = [t for t in deduped if t.lower() not in _FTS_STOPWORDS]
     chosen = filtered if filtered else deduped
-    return [f'"{tok}"' if "-" in tok else tok for tok in chosen]
+    return [_fts_term(tok) for tok in chosen]
+
+
+def _fts_term(tok: str) -> str:
+    if "-" in tok:
+        return f'"{tok}"'
+    if len(tok) >= 5 and re.fullmatch(r"[\u0400-\u04ff]+", tok):
+        # the index stems English only: Russian and Kazakh words are matched by their beginning
+        return tok[: max(4, len(tok) - 2)] + "*"
+    return tok
 
 
 def _sanitize_fts_query(raw_query: str) -> str:
@@ -155,7 +169,7 @@ def _make_snippet(text: str, query: str, max_chars: int = 320) -> str:
     clean = re.sub(r"\s+", " ", text).strip()
     if len(clean) <= max_chars:
         return clean
-    terms = [t.lower() for t in re.findall(r"[A-Za-z0-9]{3,}", query)]
+    terms = [t.lower() for t in re.findall(r"[^\W_]{3,}", query)]
     lower = clean.lower()
     pos = -1
     for t in terms:
@@ -170,6 +184,15 @@ def _make_snippet(text: str, query: str, max_chars: int = 320) -> str:
     prefix = "..." if start > 0 else ""
     suffix = "..." if end < len(clean) else ""
     return f"{prefix}{clean[start:end].strip()}{suffix}"
+
+
+def _paper_embed_text(title: str, tags: list[str], thesis: str, abstract: str) -> str:
+    return f"{title}\nTags: {', '.join(tags)}\n{thesis}\n{abstract[:1500]}"
+
+
+def _fold(text: str) -> str:
+    """The word index holds е for ё: people write both."""
+    return text.replace("ё", "е").replace("Ё", "Е")
 
 
 def _prepare_section_embed_text(title: str, heading: str, content: str) -> str:
@@ -190,6 +213,7 @@ class ResearchStore:
         INDEX_DIR.mkdir(parents=True, exist_ok=True)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._embedder = embedder
+        self._own_embedder = embedder is not None
         self._reranker = reranker
         self._paper_vec_cache: tuple[list[str], np.ndarray] | None = None
         self._section_vec_cache: tuple[list[tuple[str, str, int]], np.ndarray] | None = None
@@ -198,9 +222,43 @@ class ResearchStore:
 
     @property
     def embedder(self) -> LocalEmbedder:
-        if self._embedder is None:
-            self._embedder = LocalEmbedder()
+        if self._own_embedder:
+            return self._embedder
+        name = self.embedding_model
+        if self._embedder is None or self._embedder.model_name != name:
+            self._embedder = LocalEmbedder(name)
         return self._embedder
+
+    @property
+    def embedding_model(self) -> str:
+        with self._connect() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key = 'embedding_model'").fetchone()
+        return row[0] if row else DEFAULT_EMBEDDING_MODEL
+
+    def switch_embedding_model(self, model_name: str) -> int:
+        """Recompute every vector with another model; the change is one transaction, so a failure leaves the old index."""
+        embedder = LocalEmbedder(model_name)
+        with self._connect() as conn:
+            papers = conn.execute("SELECT paper_id, title, tags_json, thesis, abstract FROM papers").fetchall()
+            sections = conn.execute(
+                "SELECT s.section_id, p.title, s.heading, s.content FROM sections s JOIN papers p USING (paper_id)"
+            ).fetchall()
+            sections.sort(key=lambda r: min(len(r["content"]), 1600))  # equal lengths in a batch: less padding
+            p_vecs = embedder.embed_texts(
+                _paper_embed_text(r["title"], json.loads(r["tags_json"]), r["thesis"], r["abstract"]) for r in papers
+            )
+            s_vecs = embedder.embed_texts(_prepare_section_embed_text(r["title"], r["heading"], r["content"]) for r in sections)
+            conn.executemany(
+                "UPDATE papers SET embedding = ? WHERE paper_id = ?",
+                [(vec_to_blob(v), r["paper_id"]) for v, r in zip(p_vecs, papers)],
+            )
+            conn.executemany(
+                "UPDATE sections SET embedding = ? WHERE section_id = ?",
+                [(vec_to_blob(v), r["section_id"]) for v, r in zip(s_vecs, sections)],
+            )
+            conn.execute("INSERT OR REPLACE INTO settings VALUES ('embedding_model', ?)", (model_name,))
+        self._invalidate_vector_cache()
+        return len(sections)
 
     @property
     def reranker(self) -> LocalReranker:
@@ -285,9 +343,7 @@ class ResearchStore:
         section_emb_blobs: list[bytes | None] = [None] * len(paper.sections)
 
         if compute_embeddings:
-            paper_embed_input = (
-                f"{meta.title}\nTags: {', '.join(meta.tags)}\n{thesis}\n{meta.abstract[:1500]}"
-            )
+            paper_embed_input = _paper_embed_text(meta.title, meta.tags, thesis, meta.abstract)
             sec_inputs = [
                 _prepare_section_embed_text(meta.title, sec.heading, sec.content)
                 for sec in paper.sections
@@ -366,13 +422,13 @@ class ResearchStore:
                 """,
                 (
                     meta.paper_id,
-                    meta.title,
-                    ", ".join(meta.authors),
+                    _fold(meta.title),
+                    _fold(", ".join(meta.authors)),
                     " ".join(meta.tags),
-                    meta.venue,
-                    thesis,
-                    meta.abstract,
-                    card_text,
+                    _fold(meta.venue),
+                    _fold(thesis),
+                    _fold(meta.abstract),
+                    _fold(card_text),
                 ),
             )
 
@@ -401,7 +457,7 @@ class ResearchStore:
                 sec_id = cur.lastrowid
                 conn.execute(
                     "INSERT INTO sections_fts (section_id, paper_id, heading, content) VALUES (?, ?, ?, ?)",
-                    (sec_id, meta.paper_id, sec.heading, sec.content),
+                    (sec_id, meta.paper_id, _fold(sec.heading), _fold(sec.content)),
                 )
 
         self._invalidate_vector_cache()
@@ -582,14 +638,14 @@ class ResearchStore:
                     break
 
         if chosen is None:
-            q_terms = set(re.findall(r"[a-z0-9]+", q_low))
+            q_terms = set(re.findall(r"[^\W_]+", q_low))
             best_score = 0.0
             for r in rows:
                 h_low = r["heading"].lower()
                 if q_low in h_low:
                     chosen = r
                     break
-                h_terms = set(re.findall(r"[a-z0-9]+", h_low))
+                h_terms = set(re.findall(r"[^\W_]+", h_low))
                 if q_terms and h_terms:
                     overlap = len(q_terms & h_terms) / len(q_terms)
                     if overlap > best_score:

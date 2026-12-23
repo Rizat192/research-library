@@ -528,8 +528,13 @@ def ingest_paper(
     url_or_id: str,
     tags: list[str] | None = None,
     venue: str = "",
+    kind: str = "auto",
 ) -> dict[str, Any]:
-    """Download, quality-clean to Markdown, generate a compact Paper Card, and index a new paper."""
+    """Download, quality-clean to Markdown, generate a compact Paper Card, and index a new paper.
+
+    Also takes a local PDF, scan or page picture. kind: "paper", "document" (contract, manual: every line kept) or
+    "auto". extraction_method "ocr" means the text was read from a scan: check numbers against the original.
+    """
     store = _get_store()
     res = ingest_single(
         source=url_or_id,
@@ -538,6 +543,7 @@ def ingest_paper(
         venue=venue,
         compute_embeddings=True,
         rebuild_views=True,
+        kind=kind,
     )
     return {
         "paper_id": res.paper_id,

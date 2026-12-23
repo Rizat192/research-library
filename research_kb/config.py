@@ -26,6 +26,11 @@ INDEX_MD_PATH = ROOT_DIR / "INDEX.md"
 
 # Lightweight, high-accuracy local ONNX embedding model (~65 MB, 384-dim)
 DEFAULT_EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
+# Choices of `cli.py search-model`. Both give 384 numbers, so mixing them would go unnoticed: the database records its model.
+EMBEDDING_MODELS = {
+    "english": DEFAULT_EMBEDDING_MODEL,
+    "multilingual": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",  # ~240 MB
+}
 # Lightweight local ONNX cross-encoder reranker (~22 MB, optional/eval-gated)
 DEFAULT_RERANKER_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
 

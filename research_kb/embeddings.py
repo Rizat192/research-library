@@ -42,6 +42,8 @@ class LocalEmbedder:
         return vecs
 
     def embed_query(self, query: str) -> np.ndarray:
+        if "bge" not in self.model_name:
+            return self.embed_texts([query])[0]
         # BGE models benefit from query prefix for retrieval
         prefixed = f"Represent this sentence for searching relevant passages: {query.strip()}"
         return self.embed_texts([prefixed])[0]

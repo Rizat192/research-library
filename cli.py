@@ -14,6 +14,7 @@ from rich.table import Table
 from research_kb.cleaner import score_cleaned_markdown
 from research_kb.config import CARDS_DIR, PAPERS_DIR
 from research_kb.models import estimate_tokens
+from research_kb.config import EMBEDDING_MODELS
 from research_kb.pipeline import (
     IngestResult,
     ingest_batch,
@@ -38,6 +39,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
         force=args.force,
         compute_embeddings=not args.no_embed,
         rebuild_views=True,
+        kind=args.kind,
     )
     if res.status == "error":
         console.print(f"[bold red]ERROR[/] [{res.paper_id}] {res.message}")
@@ -189,6 +191,18 @@ def cmd_note(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_search_model(args: argparse.Namespace) -> int:
+    store = ResearchStore()
+    name = EMBEDDING_MODELS[args.model]
+    if store.embedding_model == name:
+        console.print(f"Already in use: {name}")
+        return 0
+    console.print(f"Recomputing the search index with {name} (first use downloads the model)...")
+    n = store.switch_embedding_model(name)
+    console.print(f"[green]Done:[/] {n} sections.")
+    return 0
+
+
 def cmd_rebuild(args: argparse.Namespace) -> int:
     store = ResearchStore()
     summary = rebuild_library(
@@ -289,6 +303,7 @@ def cmd_ingest_dir(args: argparse.Namespace) -> int:
         tags=args.tag or None,
         venue=args.venue or "",
         parser=args.parser,
+        kind=args.kind,
         force=args.force,
         compute_embeddings=not args.no_embed,
         store=store,
@@ -411,6 +426,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ing.add_argument("--venue", default="", help="Optional venue label (e.g., 'NeurIPS 2026')")
     p_ing.add_argument("--force", action="store_true", help="Re-download and overwrite existing paper/card")
     p_ing.add_argument("--no-embed", action="store_true", help="Skip local embeddings (BM25 only)")
+    p_ing.add_argument("--kind", choices=["auto", "paper", "document"], default="auto", help="paper: abstract, sections, references; document: keep every line (contracts, manuals, scans); auto: decide from the text")
     p_ing.set_defaults(func=cmd_ingest)
 
     p_batch = sub.add_parser("ingest-batch", help="Batch-ingest a YAML or text list of papers")
@@ -451,6 +467,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_note.add_argument("--tag", action="append", help="Add custom tag (repeatable)")
     p_note.set_defaults(func=cmd_note)
 
+    p_mod = sub.add_parser("search-model", help="Meaning search in English only (default) or many languages; recomputes the index")
+    p_mod.add_argument("model", choices=list(EMBEDDING_MODELS))
+    p_mod.set_defaults(func=cmd_search_model)
+
     p_reb = sub.add_parser("rebuild", help="Rebuild SQLite index, INDEX.md, and topics/*.md from disk")
     p_reb.add_argument("--reembed", action="store_true", help="Recompute all local embeddings")
     p_reb.add_argument("--regen-cards", action="store_true", help="Regenerate auto cards (preserves enriched cards)")
@@ -483,6 +503,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_dir.add_argument("--tag", action="append", help="Attach custom tag to all ingested PDFs (repeatable)")
     p_dir.add_argument("--venue", default="", help="Default venue label if missing in sidecar metadata")
     p_dir.add_argument("--parser", choices=["pymupdf", "docling"], default="pymupdf", help="PDF parser backend")
+    p_dir.add_argument("--kind", choices=["auto", "paper", "document"], default="auto", help="paper: abstract, sections, references; document: keep every line (contracts, manuals, scans); auto: decide from the text")
     p_dir.add_argument("--force", action="store_true", help="Re-ingest existing papers")
     p_dir.add_argument("--no-embed", action="store_true", help="Skip local embeddings")
     p_dir.set_defaults(func=cmd_ingest_dir)

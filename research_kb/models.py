@@ -32,7 +32,7 @@ class PaperSection:
     def slug(self) -> str:
         import re
 
-        s = re.sub(r"[^a-z0-9]+", "-", self.heading.lower()).strip("-")
+        s = re.sub(r"[\W_]+", "-", self.heading.lower()).strip("-")
         return s or f"section-{self.order}"
 
 

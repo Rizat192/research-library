@@ -51,7 +51,7 @@ def audit_paper(pid: str, text: str, refs_count: int) -> dict[str, int]:
     expl3 = len(EXPL3_VOMIT_RE.findall(body))
     if expl3:
         flags["expl3_macro_vomit"] = expl3
-    book = "\nextraction_method: book_markdown\n" in text.split("\n---\n", 1)[0]  # chapters need no bibliography or conclusion
+    book = re.search(r"^extraction_method: (book_markdown|document|ocr)$", text.split("\n---\n", 1)[0], re.M)  # chapters need no bibliography or conclusion
     if refs_count == 0 and not book:
         flags["missing_refs"] = 1
     if pid not in NO_CONCLUSION_IN_SOURCE and not book and not any(ENDING_RE.search(ln) for ln in body.split("\n") if ln.startswith("## ")):

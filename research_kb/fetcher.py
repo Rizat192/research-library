@@ -6,6 +6,7 @@ Automatically scores each extraction tier and rejects degraded/truncated HTML re
 
 from __future__ import annotations
 
+import hashlib
 import html
 import io
 import re
@@ -26,6 +27,7 @@ from research_kb.cleaner import (
     score_cleaned_markdown,
 )
 from research_kb.config import HTTP_USER_AGENT
+from research_kb.documents import IMAGE_SUFFIXES, looks_like_paper, ocr_note, read_document
 from research_kb.models import CleanedPaper, PaperMeta
 
 ARXIV_ID_RE = re.compile(
@@ -50,13 +52,26 @@ class ResolvedSource:
     local_path: Path | None = None
 
 
+_CYRILLIC = dict(zip(
+    "абвгдеёжзийклмнопрстуфхцчшщъыьэюяәғқңөұүһіїєґ",
+    "a b v g d e e zh z i y k l m n o p r s t u f kh ts ch sh shch _ y _ e yu ya a g q n o u u h i i e g".replace("_", "").split(" "),
+))
+
+
+def file_slug(stem: str) -> str:
+    """ASCII id for a file name; Cyrillic is transliterated, other scripts get a hash."""
+    low = stem.lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", "".join(_CYRILLIC.get(c, c) for c in low)).strip("-")
+    return slug or hashlib.sha1(low.encode()).hexdigest()[:10]
+
+
 def resolve_source(source: str) -> ResolvedSource:
     """Resolve an arXiv ID/URL, HuggingFace Papers URL, OpenReview URL, or local PDF path."""
     s = source.strip()
 
     p = Path(s)
     if p.exists() and p.is_file():
-        slug = re.sub(r"[^a-z0-9]+", "-", p.stem.lower()).strip("-")[:60]
+        slug = file_slug(p.stem)[:60]
         return ResolvedSource(
             source_type="local_pdf",
             canonical_id=f"local-{slug}",
@@ -412,10 +427,40 @@ def fetch_and_clean_openreview(oid: str, client: httpx.Client) -> CleanedPaper:
     return assemble_cleaned_paper(meta, body_md, references)
 
 
-def clean_local_pdf(path: Path, paper_id: str | None = None, title: str | None = None) -> CleanedPaper:
+def read_local_document(data: bytes) -> tuple[str, str]:
+    """(Markdown, extraction method) of an ordinary document or a scan; an unreadable one is an error, not an empty entry."""
+    text = read_document(data)
+    if len(text.empty_pages) == text.pages:
+        raise ValueError("No text found, even by OCR: is the scan blank, handwritten or too blurred?")
+    body = text.markdown
+    if note := ocr_note(text):
+        first, _, rest = body.partition("\n\n")
+        body = f"{first}\n\n> {note}\n\n{rest}"
+    return body, "ocr" if text.ocr_pages else "document"
+
+
+def is_document(path: Path, data: bytes, kind: str = "auto") -> bool:
+    """Whether to keep every line (contract, manual, scan) instead of cleaning as a scientific paper."""
+    if path.suffix.lower() in IMAGE_SUFFIXES or kind == "document":
+        return True
+    return kind == "auto" and not looks_like_paper(data)
+
+
+def clean_local_pdf(path: Path, paper_id: str | None = None, title: str | None = None, kind: str = "auto") -> CleanedPaper:
     """Ingest and clean a local PDF file into the standard CleanedPaper representation."""
     resolved = resolve_source(str(path))
     pdf_bytes = path.read_bytes()
+    if is_document(path, pdf_bytes, kind):
+        body_md, method = read_local_document(pdf_bytes)
+        meta = PaperMeta(
+            paper_id=paper_id or resolved.canonical_id,
+            title=title or path.stem.replace("_", " "),
+            url=resolved.url,
+            pdf_url=resolved.url,
+            source_type="local_pdf",
+            extraction_method=method,
+        )
+        return assemble_cleaned_paper(meta, body_md, [])
     body_md, references, extracted_abs = clean_pdf_bytes(pdf_bytes)
 
     import pymupdf
@@ -447,15 +492,16 @@ def fetch_paper(
     source: str,
     client: httpx.Client | None = None,
     prefetched_meta: PaperMeta | None = None,
+    kind: str = "auto",
 ) -> CleanedPaper:
     """Universal paper fetcher accepting arXiv ID/URL, HF Papers URL, OpenReview URL, or local PDF."""
     resolved = resolve_source(source)
     if resolved.source_type == "local_pdf" and resolved.local_path:
-        cleaned = clean_local_pdf(resolved.local_path)
+        cleaned = clean_local_pdf(resolved.local_path, kind=kind)
         if prefetched_meta is None:
             return cleaned
         # A PDF downloaded by hand (e.g. from a bot-protected site) with metadata known from its source
-        meta = replace(prefetched_meta, extraction_method="pdf", abstract=prefetched_meta.abstract or cleaned.meta.abstract)
+        meta = replace(prefetched_meta, extraction_method=cleaned.meta.extraction_method, abstract=prefetched_meta.abstract or cleaned.meta.abstract)
         return assemble_cleaned_paper(meta, cleaned.body_markdown, cleaned.references)
 
     owns_client = client is None

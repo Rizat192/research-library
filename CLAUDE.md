@@ -19,6 +19,6 @@ This workspace is a 100% local, scalable Research Knowledge Base wired to Claude
 - `INDEX.md` is a fixed-size dashboard (~1.5 KB), never a full dump of all papers.
 - No topic hubs: tags are only what you pass explicitly (`ingest_paper(..., tags=[...])`, `save_paper_note`); filter with `list_papers(tag=...)`. Find papers with `search_papers`.
 - `refs/<id>.json` holds extracted bibliographies cleanly out of context.
-- Add new papers anytime via `ingest_paper(url_or_id, tags=[...])` or `cli.py ingest ...` (quality-gated 3-tier extraction: arXiv HTML → LaTeX → PDF).
+- Add new papers anytime via `ingest_paper(url_or_id, tags=[...])` or `cli.py ingest ...` (quality-gated 3-tier extraction: arXiv HTML → LaTeX → PDF). Local contracts, manuals and scans go the same way (`kind="document"` if guessed wrong); `extraction_method: ocr` means numbers must be checked against the original.
 - Find new papers to add (journals, conferences, arXiv) with `discover_papers(query, since=...)` (OpenAlex: venue, citations, open PDF, already-in-library flag). Optional env `OPENALEX_API_KEY` raises the free daily quota.
 - Persist project notes & custom tags via `save_paper_note(paper_id, note="...", add_tags=[...])`.

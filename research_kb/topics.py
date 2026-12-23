@@ -29,7 +29,7 @@ MAX_ROWS_PER_TOPIC_HUB = 25
 
 
 def normalize_tag(tag: str) -> str:
-    s = re.sub(r"[^a-z0-9\-]+", "-", tag.strip().lower()).strip("-")
+    s = re.sub(r"[^\w\-]+|_+", "-", tag.strip().lower()).strip("-")
     return re.sub(r"-{2,}", "-", s)
 
 
