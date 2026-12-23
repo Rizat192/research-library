@@ -29,7 +29,7 @@ def main():
                  "then python3.13 install.py" % sys.version.split()[0])
     if not VENV_PY.exists():
         subprocess.run([sys.executable, "-m", "venv", str(ROOT / ".venv")], check=True)
-    subprocess.run([str(VENV_PY), "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
+    subprocess.run([str(VENV_PY), "-m", "pip", "install", "--disable-pip-version-check",
                     "-r", str(ROOT / "requirements.txt")], check=True)
     py = VENV_PY.as_posix()
     write_once(ROOT / ".mcp.json", {"mcpServers": {"research-kb": {
