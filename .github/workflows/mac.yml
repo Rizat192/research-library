@@ -1,0 +1,22 @@
+name: macOS
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  fresh-install:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: First start by dashboard.command
+        run: |
+          ./dashboard.command --no-browser > start.log 2>&1 &
+          for i in $(seq 1 120); do curl -sf http://127.0.0.1:8765/ > /dev/null && break; sleep 3; done
+          cat start.log
+          curl -sf http://127.0.0.1:8765/api/papers
+          pkill -f dashboard/app.py
+      - run: .venv/bin/python -m pytest -q
+      - run: .venv/bin/python tests/smoke.py

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Research KB</title>
+<script>
+(() => {
+  try {
+    const t = localStorage.getItem('rkb-theme');
+    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  } catch {}
+})();
+</script>
+<link rel="preload" href="/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/GeistMono-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/vendor/katex/katex.min.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#papers" aria-label="Research KB — Home">
+      <svg class="brand-mark" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M8 1.75L14.5 13.25H1.5L8 1.75Z" fill="currentColor"/>
+      </svg>
+      <span>Research KB</span>
+    </a>
+    <span class="brand-sep" aria-hidden="true">/</span>
+    <nav class="nav" aria-label="Primary navigation">
+      <a href="#papers" data-v="papers">Papers</a>
+      <a href="#bookshelf" data-v="bookshelf">Bookshelf</a>
+      <a href="#graph" data-v="graph">Graph</a>
+      <a href="#search" data-v="search">Search</a>
+      <a href="#checks" data-v="checks">Checks</a>
+      <a href="#calls" data-v="calls">Logs</a>
+    </nav>
+    <div class="topbar-actions">
+      <button id="cmdkBtn" type="button" class="btn cmdk-trigger" title="Command Palette (Ctrl+K)" aria-label="Open command palette">
+        <span>Jump…</span>
+        <kbd>Ctrl K</kbd>
+      </button>
+      <button id="themeBtn" type="button" class="btn btn-icon" title="Theme: System" aria-label="Switch theme"></button>
+      <button id="restartBtn" type="button" class="btn btn-ghost" title="Restart dashboard/app.py server">Restart</button>
+    </div>
+  </div>
+</header>
+<main id="app" class="container" aria-live="polite">
+  <div class="empty-state">Loading…</div>
+</main>
+<script defer src="/vendor/katex/katex.min.js"></script>
+<script defer src="/app.js" onerror="(()=>{const el=document.getElementById('app');el.innerHTML='<div style=font-family:system-ui;padding:24px;max-width:560px><p>An older <code>dashboard/app.py</code> process is still running (it does not serve <code>/app.js</code> and <code>/style.css</code>).</p><p><button id=fbRestart type=button style=padding:7px 14px;cursor:pointer>Restart server</button></p><p id=fbMsg style=color:#666;font-size:13px></p></div>';document.getElementById('fbRestart').onclick=async()=>{const b=document.getElementById('fbRestart'),m=document.getElementById('fbMsg');b.disabled=true;m.textContent='Restarting…';try{const r=await fetch('/api/restart',{method:'POST'});if(!r.ok){b.disabled=false;m.textContent='Server does not support /api/restart — restart .venv\\\\Scripts\\\\python.exe dashboard\\\\app.py manually once and refresh.';return;}setTimeout(async()=>{for(let i=0;i<30;i++){try{const p=await fetch('/style.css',{cache:'no-store'});if(p.ok){location.reload();return;}}catch{}await new Promise(k=>setTimeout(k,300));}b.disabled=false;m.textContent='Timed out waiting for server — refresh the page manually.';},500);}catch{b.disabled=false;m.textContent='Restart dashboard/app.py manually and refresh.';}};})()"></script>
+</body>
+</html>

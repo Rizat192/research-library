@@ -1,0 +1,37 @@
+# Allow list: only the program is published. Papers, books, notes, logs and local settings never are.
+/*
+!/.gitignore
+!/.gitattributes
+!/.github/
+!/README.md
+!/CLAUDE.md
+!/THIRD_PARTY_LICENSES.md
+!/requirements.txt
+!/install.py
+!/dashboard.command
+!/cli.py
+!/conftest.py
+!/research_kb/
+!/mcp_server/
+!/dashboard/
+!/tests/
+!/prompts/
+!/evals/
+/evals/*
+!/evals/extraction_audit.py
+!/evals/cross_tier_check.py
+!/evals/gemini_bench.py
+!/evals/retrieval_eval.py
+!/.claude/
+/.claude/*
+!/.claude/agents/
+!/.claude/skills/
+
+# Hooks of one particular machine
+/research_kb/*_hook.py
+/research_kb/experiment_gate.py
+/tests/test_hooks.py
+
+__pycache__/
+*.py[cod]
+.DS_Store
