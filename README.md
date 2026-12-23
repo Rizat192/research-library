@@ -20,6 +20,7 @@ The repository holds no papers: you start with an empty library and add your own
    python cli.py ingest-dir ~/Papers --tag my-project
    ```
    Обновите страницу дашборда, статьи появятся в списке.
+   Назовите PDF по-человечески до загрузки: если в файле не записано название статьи, берётся имя файла.
 5. Откройте эту папку в Claude Code и разрешите сервер `research-kb`. Теперь можно просить: «найди в библиотеке статьи про…» или «добавь эту статью: ссылка».
 
 ## Install on other systems
