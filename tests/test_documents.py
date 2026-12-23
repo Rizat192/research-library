@@ -50,6 +50,25 @@ def test_scan_is_read_and_marked(turn):
     assert "check names, numbers and dates" in body
 
 
+def test_ruled_table_in_a_photo_is_read():
+    doc = pymupdf.open()
+    page = doc.new_page()
+    rows = [("Склад", "74171,752"), ("Гараж", "24,364"), ("Контора", "563435,884"), ("Подвал", "1420,4")]
+    for i, (name, number) in enumerate(rows):
+        for x, text in ((60, name), (200, number)):
+            page.draw_rect((x, 60 + 20 * i, x + 140, 80 + 20 * i), width=0.8)
+            page.insert_htmlbox((x + 4, 61 + 20 * i, x + 138, 80 + 20 * i), f"<p style='font-size:11px'>{text}</p>")
+    body, method = read_local_document(page.get_pixmap(dpi=220).tobytes("png"))
+    assert method == "ocr" and "Poor scan" not in body
+    for name, number in rows:
+        assert name in body and number in body, body
+
+
+def test_small_picture_gets_a_warning():
+    body, _ = read_local_document(open_document(make_pdf(CONTRACT))[0].get_pixmap(dpi=120).tobytes("png"))
+    assert "Poor scan" in body
+
+
 def test_blank_scan_is_an_error():
     doc = pymupdf.open()
     page = doc.new_page()

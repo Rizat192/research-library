@@ -15,6 +15,9 @@ from research_kb.config import CACHE_DIR, HTTP_USER_AGENT
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp"}
 OCR_LANGUAGES = ("rus", "kaz", "eng")
 OCR_GOOD = 0.7  # below this share of normal words a page is treated as badly read
+OCR_SURE = 0.88  # below this words were often lost in a test on 145 Russian pages
+OCR_SIDE = 2900  # long side of a page in pixels for recognition
+OCR_SMALL = 1800  # a page with fewer pixels on its long side (about 150 dpi) loses small print and tables
 TESSDATA_DIR = CACHE_DIR / "tessdata"
 TESSDATA_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/{}.traineddata"
 
@@ -113,6 +116,46 @@ def _plausible(text: str) -> float:
     return good / total if total else 0.0
 
 
+def _dark_runs(dark, n: int):
+    """Pixels inside horizontal dark runs of at least n pixels."""
+    import numpy as np
+
+    h, w = dark.shape
+    padded = np.zeros((h, w + 2), np.int8)
+    padded[:, 1:-1] = dark
+    step = np.diff(padded, axis=1)
+    rows, start = np.nonzero(step == 1)
+    end = np.nonzero(step == -1)[1]
+    keep = end - start >= n
+    marks = np.zeros((h, w + 1), np.int32)
+    marks[rows[keep], start[keep]] += 1
+    marks[rows[keep], end[keep]] -= 1
+    return marks.cumsum(axis=1)[:, :w] > 0
+
+
+def _without_lines(img):
+    """Table borders and underlines painted over: Tesseract takes them for letters and loses the cells."""
+    import numpy as np
+    from PIL import Image
+
+    def thin(mask, k=12):  # a filled area is not a line
+        above, below = np.zeros_like(mask), np.zeros_like(mask)
+        above[k:], below[:-k] = mask[:-k], mask[k:]
+        return mask & ~above & ~below
+
+    a = np.array(img)
+    dark, side = a < 190, max(a.shape)
+    # shorter horizontal runs are blurred feet of letters: without them д reads as л and щ as пт
+    lines = thin(_dark_runs(dark, int(side * 0.08))) | thin(_dark_runs(dark.T, int(side * 0.03))).T
+    grown = lines.copy()
+    grown[1:] |= lines[:-1]
+    grown[:-1] |= lines[1:]
+    grown[:, 1:] |= lines[:, :-1]
+    grown[:, :-1] |= lines[:, 1:]
+    a[grown] = np.median(a)
+    return Image.fromarray(a)
+
+
 def _ocr(page):
     """(page, text page, whether the text can be trusted). A page that reads as noise is cleaned and tried in all four directions."""
     import io
@@ -120,38 +163,41 @@ def _ocr(page):
     import pymupdf
     from PIL import Image, ImageFilter
 
-    def read(p):
-        tp = p.get_textpage_ocr(language="+".join(OCR_LANGUAGES), dpi=300, full=True, tessdata=_tessdata_arg())
-        return p, tp, _plausible(tp.extractText())
-
-    best = read(page)
-    if best[2] >= OCR_GOOD:
-        return *best[:2], True
-    best_angle = 0
-    pix = page.get_pixmap(dpi=300, colorspace=pymupdf.csGRAY)
-    raw = Image.frombytes("L", (pix.width, pix.height), pix.samples)
-    img = raw.filter(ImageFilter.GaussianBlur(2)).point(lambda v: min(255, max(0, round((v - 90) * 255 / 95))))  # paper to white, ink to black
-
-    def read_turned(picture, angle):
+    def read(picture, angle=0):
         buf = io.BytesIO()
         turned = picture.rotate(angle, expand=True)
         turned.save(buf, "PNG")
         doc = pymupdf.open()
-        fresh = doc.new_page(width=turned.width * 0.24, height=turned.height * 0.24)
+        fresh = doc.new_page(width=turned.width * 0.24, height=turned.height * 0.24)  # 300 dpi
         fresh.insert_image(fresh.rect, stream=buf.getvalue())
-        return read(fresh)
+        tp = fresh.get_textpage_ocr(language="+".join(OCR_LANGUAGES), dpi=300, full=True, tessdata=_tessdata_arg())
+        return fresh, tp, _plausible(tp.extractText())
 
+    def sure(result):
+        return pixels >= OCR_SMALL and result[2] >= OCR_SURE
+
+    # the size in points says nothing in photos and many scans, so the size in pixels is what counts
+    pixels = max((max(i[2], i[3]) for i in page.get_images()), default=OCR_SIDE)
+    zoom = min(max(pixels, OCR_SIDE), 1.5 * OCR_SIDE) / max(page.rect.width, page.rect.height)
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csGRAY)
+    img = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+    plain = _without_lines(img)
+    best, best_angle = read(plain), 0
+    if best[2] >= OCR_GOOD:
+        return *best[:2], sure(best)
+    # paper to white, ink to black
+    clean = img.filter(ImageFilter.GaussianBlur(2)).point(lambda v: min(255, max(0, round((v - 90) * 255 / 95))))
     for angle in (0, 90, 270, 180):
-        result = read_turned(img, angle)
+        result = read(clean, angle)
         if result[2] > best[2]:
             best, best_angle = result, angle
         if best[2] >= OCR_GOOD:
             break
     if best_angle:
         # cleaning eats thin signs: a page that was only turned reads better as it is
-        plain = read_turned(raw, best_angle)
-        if plain[2] >= OCR_GOOD:
-            return *plain[:2], True
+        turned = read(plain, best_angle)
+        if turned[2] >= OCR_GOOD:
+            return *turned[:2], sure(turned)
     # the page needed cleaning, so it was noisy: lines may be lost without a trace in the text
     return *best[:2], False
 

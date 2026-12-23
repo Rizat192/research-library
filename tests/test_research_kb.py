@@ -778,16 +778,15 @@ def test_bm25_and_hybrid_rare_term_beats_common_word():
     assert _extract_fts_terms("Saint Venant equations") == ["Saint", "Venant", "equations"]
     assert _sanitize_fts_and_query("the Saint Venant equations") == "Saint AND Venant AND equations"
 
-    sv_papers = {"doi-10.37943-23kfou5095", "2503.16850", "2507.15614", "2609.21381", "2604.02876"}
     store = ResearchStore()
+    with store._connect() as conn:  # taken from the library, so new papers do not make the test outdated
+        rows = conn.execute("SELECT DISTINCT paper_id FROM sections WHERE content LIKE '%Venant%'")
+        sv_papers = {r["paper_id"] for r in rows}
     for q in ("Saint Venant equations", "Venant"):
-        bm25_hits = store.search(q, mode="bm25", top_k=5)
-        hyb_hits = store.search(q, mode="hybrid", top_k=5)
-        bm25_ids = [h.paper_id for h in bm25_hits]
-        hyb_ids = [h.paper_id for h in hyb_hits]
-        assert bm25_ids[0] in sv_papers and "doi-10.37943-23kfou5095" in bm25_ids, (q, bm25_ids)
-        assert hyb_ids[0] in sv_papers and "doi-10.37943-23kfou5095" in hyb_ids, (q, hyb_ids)
-        assert set(bm25_ids[:4]).issubset(sv_papers), (q, bm25_ids)
+        bm25_ids = [h.paper_id for h in store.search(q, mode="bm25", top_k=len(sv_papers))]
+        hyb_ids = [h.paper_id for h in store.search(q, mode="hybrid", top_k=5)]
+        assert set(bm25_ids) == sv_papers, (q, bm25_ids)
+        assert set(hyb_ids[:4]) <= sv_papers, (q, hyb_ids)  # search by meaning may add a neighbour topic
         assert set(hyb_ids[:4]).issubset(sv_papers), (q, hyb_ids)
 
 
