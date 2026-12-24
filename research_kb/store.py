@@ -325,6 +325,13 @@ class ResearchStore:
                 return json.loads(r["authors_json"])
         return []
 
+    def delete_paper(self, paper_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM papers_fts WHERE paper_id = ?", (paper_id,))
+            conn.execute("DELETE FROM sections_fts WHERE paper_id = ?", (paper_id,))
+            conn.execute("DELETE FROM papers WHERE paper_id = ?", (paper_id,))
+        self._invalidate_vector_cache()
+
     def upsert_paper(
         self,
         paper: CleanedPaper,

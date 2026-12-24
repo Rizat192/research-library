@@ -27,7 +27,7 @@ from research_kb.cleaner import (
     score_cleaned_markdown,
 )
 from research_kb.config import HTTP_USER_AGENT
-from research_kb.documents import IMAGE_SUFFIXES, looks_like_paper, ocr_note, read_document
+from research_kb.documents import IMAGE_SUFFIXES, DocumentText, looks_like_paper, ocr_note, read_document
 from research_kb.models import CleanedPaper, PaperMeta
 
 ARXIV_ID_RE = re.compile(
@@ -429,7 +429,10 @@ def fetch_and_clean_openreview(oid: str, client: httpx.Client) -> CleanedPaper:
 
 def read_local_document(data: bytes) -> tuple[str, str]:
     """(Markdown, extraction method) of an ordinary document or a scan; an unreadable one is an error, not an empty entry."""
-    text = read_document(data)
+    return document_body(read_document(data))
+
+
+def document_body(text: DocumentText) -> tuple[str, str]:
     if len(text.empty_pages) == text.pages:
         raise ValueError("No text found, even by OCR: is the scan blank, handwritten or too blurred?")
     body = text.markdown
@@ -439,6 +442,19 @@ def read_local_document(data: bytes) -> tuple[str, str]:
     return body, "ocr" if text.ocr_pages else "document"
 
 
+def keep_document(doc_id: str, name: str, data: bytes) -> tuple[str, str]:
+    from research_kb import docstore
+
+    docstore.add(doc_id, name, data)
+    try:
+        body = document_body(docstore.read(doc_id))
+    except Exception as exc:
+        docstore.set_state(doc_id, status="error", error=str(exc))
+        raise
+    docstore.set_state(doc_id, status="ready", error="", dirty=False)
+    return body
+
+
 def is_document(path: Path, data: bytes, kind: str = "auto") -> bool:
     """Whether to keep every line (contract, manual, scan) instead of cleaning as a scientific paper."""
     if path.suffix.lower() in IMAGE_SUFFIXES or kind == "document":
@@ -446,12 +462,15 @@ def is_document(path: Path, data: bytes, kind: str = "auto") -> bool:
     return kind == "auto" and not looks_like_paper(data)
 
 
-def clean_local_pdf(path: Path, paper_id: str | None = None, title: str | None = None, kind: str = "auto") -> CleanedPaper:
-    """Ingest and clean a local PDF file into the standard CleanedPaper representation."""
+def clean_local_pdf(path: Path, paper_id: str | None = None, title: str | None = None, kind: str = "auto", keep: bool = False) -> CleanedPaper:
+    """Ingest and clean a local PDF file into the standard CleanedPaper representation.
+
+    keep: a document is copied to documents/, where a person can correct it in the dashboard.
+    """
     resolved = resolve_source(str(path))
     pdf_bytes = path.read_bytes()
     if is_document(path, pdf_bytes, kind):
-        body_md, method = read_local_document(pdf_bytes)
+        body_md, method = keep_document(resolved.canonical_id, path.name, pdf_bytes) if keep else read_local_document(pdf_bytes)
         meta = PaperMeta(
             paper_id=paper_id or resolved.canonical_id,
             title=title or path.stem.replace("_", " "),
@@ -497,7 +516,7 @@ def fetch_paper(
     """Universal paper fetcher accepting arXiv ID/URL, HF Papers URL, OpenReview URL, or local PDF."""
     resolved = resolve_source(source)
     if resolved.source_type == "local_pdf" and resolved.local_path:
-        cleaned = clean_local_pdf(resolved.local_path, kind=kind)
+        cleaned = clean_local_pdf(resolved.local_path, kind=kind, keep=True)
         if prefetched_meta is None:
             return cleaned
         # A PDF downloaded by hand (e.g. from a bot-protected site) with metadata known from its source

@@ -33,8 +33,8 @@ from research_kb.fetcher import (
     fetch_paper,
     file_slug,
     is_document,
+    keep_document,
     make_http_client,
-    read_local_document,
     resolve_source,
 )
 from research_kb.figures import annotate_figure_refs, fetch_and_save_figures, save_figures
@@ -222,6 +222,23 @@ def ingest_single(
         tags=cleaned.meta.tags,
         message=msg,
     )
+
+
+def index_document(doc_id: str, store: ResearchStore | None = None) -> None:
+    """Puts a stored document, with a person's corrections, into the search index; its tags and notes stay."""
+    from research_kb import docstore
+
+    active_store = store or ResearchStore()
+    rec = docstore.load(doc_id)
+    body, method = keep_document(doc_id, rec["file"], docstore.source_path(rec).read_bytes())
+    old = load_cleaned_paper_from_disk(doc_id, store=active_store)
+    url = docstore.source_path(rec).as_uri()
+    meta = old.meta if old else PaperMeta(paper_id=doc_id, title=rec["title"], url=url, pdf_url=url, source_type="local_pdf")
+    meta.extraction_method = method
+    cleaned = assemble_cleaned_paper(meta, body, [])
+    _, _, card_text = _write_paper_artifacts(cleaned)
+    active_store.upsert_paper(cleaned, card_text)
+    rebuild_index_and_topics(active_store.list_papers(limit=10000), topic_defs=load_topic_definitions())
 
 
 def _score(cleaned: CleanedPaper) -> tuple[int, list[str]]:
@@ -537,7 +554,7 @@ def ingest_directory(
                 body_md, refs, abstract = _clean_pdf_with_docling(pdf_path)
                 ext_method = "pdf_docling"
             elif is_document(pdf_path, pdf_bytes, kind):
-                body_md, ext_method = read_local_document(pdf_bytes)
+                body_md, ext_method = keep_document(pid, pdf_path.name, pdf_bytes)
                 refs, abstract = [], ""
             else:
                 body_md, refs, abstract = clean_pdf_bytes(pdf_bytes)

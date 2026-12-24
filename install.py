@@ -2,6 +2,9 @@
 
 Creates .venv, installs the requirements, writes .mcp.json and .claude/launch.json with the paths of
 this computer (files that exist are kept) and creates an empty library.
+
+--documents (used by dashboard.command): also downloads what reading scans needs and turns on search in Russian
+and other languages, so that everything works offline afterwards.
 """
 
 import json
@@ -37,6 +40,11 @@ def main():
     write_once(ROOT / ".claude" / "launch.json", {"version": "0.0.1", "configurations": [{
         "name": "dashboard", "runtimeExecutable": py, "runtimeArgs": ["dashboard/app.py", "--no-browser"], "port": 8765}]})
     subprocess.run([str(VENV_PY), "-c", "from research_kb.store import ResearchStore; ResearchStore()"], cwd=str(ROOT), check=True)
+    if "--documents" in sys.argv:
+        subprocess.run([str(VENV_PY), "-c", "from research_kb.documents import ensure_tessdata; from research_kb.ocr_cyrillic import ensure_model; "
+                        "ensure_tessdata(); ensure_model()"], cwd=str(ROOT), check=True)
+        subprocess.run([str(VENV_PY), "cli.py", "search-model", "multilingual"], cwd=str(ROOT), check=True)
+        subprocess.run([str(VENV_PY), "-c", "from research_kb.store import ResearchStore; ResearchStore().embedder.embed_query('a')"], cwd=str(ROOT), check=True)
     print("\nReady. Dashboard: %s dashboard/app.py" % VENV_PY.relative_to(ROOT).as_posix())
 
 

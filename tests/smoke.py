@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -21,6 +22,11 @@ def get(path, raw=False):
     with urllib.request.urlopen(BASE + path, timeout=60) as r:
         body = r.read()
     return body if raw else json.loads(body)
+
+
+def post(path, body):
+    with urllib.request.urlopen(urllib.request.Request(BASE + path, data=body, headers={"X-Library": "1"}), timeout=60) as r:
+        return json.loads(r.read())
 
 
 def main():
@@ -55,6 +61,30 @@ def main():
         for mode in ("bm25", "hybrid"):
             assert "snowmelt" in json.dumps(get(f"/api/search?q=snowmelt&mode={mode}&scope=all&k=5")).lower(), mode
         print("own PDF, dashboard and search: ok")
+
+        page = pymupdf.open().new_page()
+        page.insert_htmlbox((60, 60, 540, 400), "<p style='font-size:14px'>ДОГОВОР АРЕНДЫ СКЛАДА</p><p style='font-size:14px'>Арендатор платит неустойку 48,5 тенге за каждый день просрочки.</p><p style='font-size:14px'>Подписан 31.02.2024 года.</p>")
+        name, data = "Договор.png", page.get_pixmap(dpi=200).tobytes("png")
+        if sys.platform == "darwin":  # a photo from an iPhone
+            with tempfile.TemporaryDirectory() as tmp:
+                png, heic = Path(tmp) / "a.png", Path(tmp) / "a.heic"
+                png.write_bytes(data)
+                if subprocess.run(["sips", "-s", "format", "heic", str(png), "--out", str(heic)], capture_output=True).returncode == 0:
+                    name, data = "Договор.heic", heic.read_bytes()
+        doc_id = post("/api/docs/upload?name=" + urllib.parse.quote(name), data)["id"]
+        started = time.time()
+        while get("/api/docs")[0]["status"] in ("waiting", "reading") and time.time() - started < 300:
+            time.sleep(1)
+        state = get("/api/docs")[0]
+        assert state["status"] == "ready" and state["to_check"] == 1, state
+        assert "неустойку" in get(f"/api/docs/text?id={doc_id}", raw=True).decode()
+        assert get(f"/api/docs/page?id={doc_id}&no=1", raw=True)[:2] == b"\xff\xd8"
+        rec = get(f"/api/docs/item?id={doc_id}")["pages"][0]["lines"]
+        i, j = next((i, j) for i, ln in enumerate(rec) for j, w in enumerate(ln) if "why" in w)
+        assert post("/api/docs/correct", json.dumps({"id": doc_id, "page": 0, "line": i, "word": j, "text": "29.02.2024"}).encode())["left"] == 0
+        post("/api/docs/remove", json.dumps({"id": doc_id}).encode())
+        assert doc_id not in [d["id"] for d in get("/api/docs")]
+        print(f"scan {name}: read in {time.time() - started:.0f} s, corrected, removed: ok")
     finally:
         srv.terminate()
         srv.wait(10)

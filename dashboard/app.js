@@ -3474,7 +3474,7 @@
       scrollToInstant(0);
     }
 
-    document.querySelectorAll('.nav a').forEach((a) => {
+    document.querySelectorAll('.nav a[data-v]').forEach((a) => {
       const on = a.dataset.v === v || (v === 'paper' && a.dataset.v === 'papers');
       a.classList.toggle('on', on);
       if (on) a.setAttribute('aria-current', 'page');

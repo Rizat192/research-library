@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Мои документы</title>
+<script>
+try {
+  const t = localStorage.getItem('rkb-theme');
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+} catch {}
+</script>
+<link rel="stylesheet" href="/style.css">
+<style>
+body { font-size: 16px; }
+[hidden] { display: none !important; }
+main { max-width: 1500px; margin: 0 auto; padding: 24px; }
+.top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+.top h1 { font-size: 24px; margin-right: auto; }
+.top form { display: flex; gap: 8px; flex: 0 1 460px; }
+input[type=text], input[type=search] { font: inherit; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-1); color: var(--fg); width: 100%; min-width: 0; }
+.b { font: inherit; padding: 10px 16px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-1); color: var(--fg); cursor: pointer; white-space: nowrap; text-decoration: none; }
+.b:hover { background: var(--surface-hover); }
+.b.main { background: var(--accent-bg); color: var(--accent-fg); border-color: var(--accent-bg); }
+.b.link { border: 0; background: none; color: var(--fg-muted); padding: 8px; }
+.b:focus-visible, .w:focus-visible, input:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.drop { display: block; border: 2px dashed var(--border-strong); border-radius: 14px; padding: 34px 20px; text-align: center; cursor: pointer; background: var(--bg-1); margin-bottom: 20px; }
+.drop.over, .drop:hover { border-color: var(--focus); }
+.drop strong { display: block; font-size: 19px; margin-bottom: 4px; }
+.muted { color: var(--fg-muted); font-size: 14px; }
+.msg { padding: 12px 16px; border-radius: 8px; background: #fff3cd; color: #5c4300; margin-bottom: 14px; }
+.doc { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--bg-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; margin-bottom: 10px; }
+.doc .name { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
+.doc .name b { display: block; font-size: 17px; }
+.warn { color: #a15c00; } .good { color: #1a7f4b; } .bad { color: #c62828; }
+:root[data-theme=dark] .warn { color: #ffb84d; } :root[data-theme=dark] .good { color: #46d38b; } :root[data-theme=dark] .bad { color: #ff7b7b; }
+progress { width: 100%; height: 8px; margin-top: 6px; }
+.view { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; padding-bottom: 330px; }
+.sheet, .text { background: var(--bg-1); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.sheet { position: relative; } .sheet img { display: block; width: 100%; }
+.text { padding: 20px; line-height: 1.75; overflow-wrap: anywhere; }
+.text p { margin: 0 0 4px; }
+.text .gap { margin-left: 22px; }
+.box { position: absolute; border: 2px solid #e08a00; background: rgba(255, 180, 0, .25); border-radius: 3px; cursor: pointer; padding: 0; }
+.box.now, .w.now { outline: 3px solid #0070f3; }
+.w { border-radius: 3px; cursor: pointer; }
+.w:hover { background: var(--surface-active); }
+.w.q { background: #ffd978; color: #3b2a00; }
+.w.ok { border-bottom: 2px solid #1a9c5b; }
+.w.hit, mark { background: #b9e6ff; color: #002b45; }
+.edit { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg-1); border-top: 1px solid var(--border-strong); box-shadow: 0 -8px 30px rgba(0, 0, 0, .18); padding: 14px 24px 18px; }
+.edit > div { max-width: 1100px; margin: 0 auto; }
+.edit canvas { display: block; width: 100%; height: 120px; border: 1px solid var(--border); border-radius: 8px; background: #fff; margin: 8px 0 12px; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.row input { flex: 1 1 260px; width: auto; font-size: 19px; }
+.pick { font-size: 19px; border-color: #e08a00; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 900px) { .view { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main id="main"></main>
+<div class="edit" id="edit" hidden><div></div></div>
+<script src="/documents.js"></script>
+</body>
+</html>

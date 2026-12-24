@@ -8,9 +8,16 @@ if [ ! -f .mcp.json ] || [ ! -x .venv/bin/python ]; then
     p=""
   done
   if [ -z "$p" ]; then
-    echo "Python 3.11 or newer was not found. Install it from https://www.python.org/downloads/ and open this file again."
+    echo "Не найден Python 3.11 или новее. Сейчас откроется страница загрузки: установите его и откройте этот файл ещё раз."
+    open "https://www.python.org/downloads/macos/"
     exit 1
   fi
-  "$p" install.py || exit 1
+  echo "Первая установка: 5-15 минут, нужен интернет. Окно не закрывайте."
+  if ! "$p" install.py --documents; then
+    rm -f .mcp.json  # not finished: the next start installs again
+    echo "Установка не закончилась. Проверьте интернет и откройте этот файл ещё раз."
+    exit 1
+  fi
 fi
-exec .venv/bin/python dashboard/app.py "$@"
+echo "Программа работает. Страница открывается в браузере. Чтобы закончить, закройте это окно."
+exec .venv/bin/python dashboard/app.py --documents "$@"

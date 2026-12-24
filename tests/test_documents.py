@@ -47,7 +47,7 @@ def test_scan_is_read_and_marked(turn):
     body, method = read_local_document(make_pdf(CONTRACT, scan=True, turn=turn))
     assert method == "ocr"
     assert "неустойку" in body and "128,6" in body
-    assert "check names, numbers and dates" in body
+    assert "read from a scan by OCR" in body
 
 
 def test_ruled_table_in_a_photo_is_read():

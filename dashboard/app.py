@@ -1,8 +1,8 @@
-"""Read-only local dashboard for the research library.
+"""Local dashboard for the research library.
 
 Run:  python dashboard/app.py   then open http://127.0.0.1:8765
 Reads index/research.db, papers/, cards/, refs/, figures/, logs/ and calls the library's own search.
-Writes nothing. Nothing in the system imports this folder: delete it to remove the dashboard.
+Only the Documents page (docs_api.py) writes: uploads and corrections. Nothing in the system imports this folder: delete it to remove the dashboard.
 """
 
 from __future__ import annotations
@@ -58,6 +58,8 @@ _STATIC_FILES = {
     "/index.html": ("index.html", "text/html; charset=utf-8", "no-store"),
     "/style.css": ("style.css", "text/css; charset=utf-8", "no-store"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8", "no-store"),
+    "/documents": ("documents.html", "text/html; charset=utf-8", "no-store"),
+    "/documents.js": ("documents.js", "text/javascript; charset=utf-8", "no-store"),
 }
 
 
@@ -1026,6 +1028,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(b"not found", "text/plain", 404)
                 return self.send(fpath.read_bytes(), ctype, 200, cache)
 
+            if url.path == "/api/docs" or url.path.startswith("/api/docs/"):
+                import docs_api
+
+                return docs_api.handle(self, url.path, q, search)
+
             if url.path.startswith("/fonts/"):
                 rel = unquote(url.path[len("/fonts/") :]).lstrip("/")
                 f = _safe_child(HERE / "fonts", rel)
@@ -1116,6 +1123,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         global _restarting
         url = urlparse(self.path)
+        if url.path.startswith("/api/docs/"):
+            import docs_api
+
+            return docs_api.handle(self, url.path, {k: v[0] for k, v in parse_qs(url.query).items()}, search)
         if url.path != "/api/restart":
             return self.send(b"not found", "text/plain", 404)
         with _restart_lock:
@@ -1217,7 +1228,7 @@ def _run_supervisor(port: int, open_browser: bool) -> None:
     base_cmd = [_preferred_python(), str(Path(__file__).resolve()), "--serve", "--port", str(port)]
     first = True
     while True:
-        cmd = list(base_cmd)
+        cmd = list(base_cmd) + (["--documents"] if "--documents" in sys.argv else [])
         if not first or not open_browser:
             cmd.append("--no-browser")
         if not first:
@@ -1256,7 +1267,10 @@ if __name__ == "__main__":
     srv = _bind_server(port, wait_port=wait_port)
     print(f"http://127.0.0.1:{port}  (Ctrl+C to stop)", flush=True)
     if "--no-browser" not in sys.argv:
-        webbrowser.open(f"http://127.0.0.1:{port}")
+        webbrowser.open(f"http://127.0.0.1:{port}/{'documents' if '--documents' in sys.argv else ''}")
+    import docs_api
+
+    docs_api.start_worker()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
