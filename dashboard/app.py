@@ -8,6 +8,7 @@ Only the Documents page (docs_api.py) writes: uploads and corrections. Nothing i
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 import subprocess
@@ -1228,7 +1229,7 @@ def _run_supervisor(port: int, open_browser: bool) -> None:
     base_cmd = [_preferred_python(), str(Path(__file__).resolve()), "--serve", "--port", str(port)]
     first = True
     while True:
-        cmd = list(base_cmd) + (["--documents"] if "--documents" in sys.argv else [])
+        cmd = list(base_cmd) + [a for a in ("--documents", "--idle-exit") if a in sys.argv]
         if not first or not open_browser:
             cmd.append("--no-browser")
         if not first:
@@ -1271,6 +1272,8 @@ if __name__ == "__main__":
     import docs_api
 
     docs_api.start_worker()
+    if "--idle-exit" in sys.argv:
+        docs_api.stop_when_unused(srv, float(os.environ.get("LIBRARY_IDLE_SECONDS", 3600)))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

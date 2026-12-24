@@ -5,18 +5,32 @@ permissions:
 jobs:
   fresh-install:
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - name: First start by dashboard.command
+      - name: Install as a person would, without git and Python
         run: |
-          ./dashboard.command --no-browser > start.log 2>&1 &
-          for i in $(seq 1 120); do curl -sf http://127.0.0.1:8765/ > /dev/null && break; sleep 3; done
-          cat start.log
-          curl -sf http://127.0.0.1:8765/api/papers
-          pkill -f dashboard/app.py
-      - run: .venv/bin/python -m pytest -q
-      - run: .venv/bin/python tests/smoke.py
+          mkdir "$HOME/research-library" && cp -R . "$HOME/research-library/"
+          cd "$HOME/research-library"
+          time bash install.sh
+          ls -la "$HOME/Applications" "$HOME/Desktop"
+      - name: The icon opens the program, which stops by itself
+        run: |
+          cd "$HOME/research-library"
+          launchctl setenv LIBRARY_IDLE_SECONDS 20
+          open "$HOME/Applications/Мои документы.app"
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8765/documents > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8765/documents | grep "Мои документы"
+          codesign --verify "$HOME/Applications/Мои документы.app" && echo "icon signature: ok"
+          for i in $(seq 1 40); do pgrep -f dashboard/app.py > /dev/null || break; sleep 3; done
+          ! pgrep -f dashboard/app.py && echo "stopped by itself: ok"
+      - name: Tests
+        run: cd "$HOME/research-library" && .venv/bin/python -m pytest -q
+      - name: Own PDF, scan, corrections
+        run: cd "$HOME/research-library" && .venv/bin/python tests/smoke.py
+      - name: Update keeps documents
+        run: |
+          cd "$HOME/research-library"
+          mkdir -p documents/keep && echo mine > documents/keep/x
+          LIBRARY_BRANCH=${{ github.ref_name }} bash install.sh --update
+          grep mine documents/keep/x && bash mac/open.sh && curl -sf http://127.0.0.1:8765/api/docs/ping

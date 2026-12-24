@@ -3,7 +3,7 @@
 Creates .venv, installs the requirements, writes .mcp.json and .claude/launch.json with the paths of
 this computer (files that exist are kept) and creates an empty library.
 
---documents (used by dashboard.command): also downloads what reading scans needs and turns on search in Russian
+--documents (used by install.sh): also downloads what reading scans needs and turns on search in Russian
 and other languages, so that everything works offline afterwards.
 """
 

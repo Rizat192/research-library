@@ -9,6 +9,9 @@
 !/requirements.txt
 !/install.py
 !/dashboard.command
+!/install.sh
+!/mac/
+!/FOR_CLAUDE.md
 !/cli.py
 !/conftest.py
 !/research_kb/

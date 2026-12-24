@@ -27,6 +27,8 @@ _jobs: queue.Queue[str] = queue.Queue()
 _dirty: dict[str, float] = {}
 _summaries: dict[str, tuple[int, dict]] = {}
 _started = False
+_busy = False
+_last_request = time.monotonic()
 
 
 def start_worker() -> None:
@@ -42,6 +44,16 @@ def start_worker() -> None:
     threading.Thread(target=_work, daemon=True).start()
 
 
+def stop_when_unused(server, seconds: float) -> None:
+    """For the app icon: there is no window to close, so the program ends some time after its page was closed."""
+    def watch() -> None:
+        while _busy or _dirty or not _jobs.empty() or time.monotonic() - _last_request < seconds:
+            time.sleep(min(10, seconds))
+        server.shutdown()
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
 def _work() -> None:
     while True:
         try:
@@ -55,6 +67,8 @@ def _work() -> None:
 
 
 def _index(doc_id: str) -> None:
+    global _busy, _last_request
+    _busy = True
     try:
         index_document(doc_id)
     except FileNotFoundError:
@@ -64,6 +78,9 @@ def _index(doc_id: str) -> None:
             docstore.set_state(doc_id, status="error", error=str(exc))
         except FileNotFoundError:
             pass
+    finally:
+        _busy = False
+        _last_request = time.monotonic()
 
 
 def _summary(rec: dict) -> dict:
@@ -162,6 +179,9 @@ def allowed(handler) -> bool:
 
 
 def handle(handler, path: str, q: dict[str, str], run_search) -> None:
+    global _last_request
+    _last_request = time.monotonic()
+
     def reply(obj, code: int = 200) -> None:
         handler.send(json.dumps(obj, ensure_ascii=False).encode("utf-8"), JSON, code)
 
@@ -199,6 +219,8 @@ def handle(handler, path: str, q: dict[str, str], run_search) -> None:
                 docstore.set_state(data["id"], status="waiting", error="")
                 _jobs.put(data["id"])
                 return reply({"ok": True})
+        elif action == "ping":
+            return reply({"ok": True})
         elif action == "":
             return reply(documents())
         elif action == "item":

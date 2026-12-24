@@ -2,6 +2,8 @@
 
 This workspace is a 100% local, scalable Research Knowledge Base wired to Claude Code via the `research-kb` MCP server and the `paper-analyst` subagent.
 
+If `mac/` was used to install this copy (there is a `.uv/` folder), the person is not technical: read `FOR_CLAUDE.md` before answering.
+
 ## Core Rule: Progressive Disclosure + Context Firewall
 
 **Never** read raw files in `papers/*.md` directly, and never load dozens of full sections into the main session.

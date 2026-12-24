@@ -32,7 +32,7 @@ async function api(path, body) {
       method: 'POST', headers: { 'X-Library': '1' }, body: body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch {
-    throw new Error('Программа не отвечает. Проверьте, что окно «Терминал» с программой открыто.');
+    throw new Error('Программа закрыта. Откройте её ещё раз значком «Мои документы» и обновите эту страницу.');
   }
   const data = await r.json();
   if (!r.ok) throw new Error(data.error || 'Ошибка');
@@ -320,6 +320,8 @@ const route = attempt(async () => {
   if (h.get('q')) return showSearch(h.get('q'));
   showList();
 });
+// the program closes itself when no page is open
+setInterval(() => fetch('/api/docs/ping').catch(() => {}), 60000);
 addEventListener('hashchange', route);
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closeEditor(); });
 route();
